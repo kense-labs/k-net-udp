@@ -1,5 +1,6 @@
 import std;
 import net_udp from "..";
+import net;
 import os;
 fn run_socket(role: const u8[:], addr: const u8[:]) {
     let left = role == "left";
@@ -44,5 +45,20 @@ fn main() {
     assert(net_udp::deliver("abc", 3, 4, first) == 0 && first[..] == "abc");
     assert(net_udp::deliver("", 3, 4, second) == 0 && second.len == 0);
     assert(net_udp::udp_diagnostic(4) == "datagram too large");
+    assert(net_udp::udp_diagnostic(5) == "socket error");
+    // Exercise adopt, send_message, recv_message, stop_sending, and disconnect on loopback sockets.
+    let l = net::listen_tcp("127.0.0.1", 0); assert(l > 0); defer net::close(l);
+    let lp = net::local_port(l);
+    let c = net::connect_tcp("127.0.0.1", lp, 1000); assert(c > 0);
+    let peer = net::accept(l, 1000); assert(peer > 0);
+    var s1 = net_udp::Socket { .. }; var s2 = net_udp::Socket { .. };
+    assert(net_udp::adopt(c, net::local_port(c), "127.0.0.1", lp, s1) == 0);
+    assert(net_udp::adopt(peer, lp, "127.0.0.1", net::local_port(c), s2) == 0);
+    var m = str("");
+    assert(net_udp::recv_message(s1, 32, 10, m) == 3);
+    assert(net_udp::send_message(s1, "hello") == 0);
+    assert(net_udp::recv_message(s2, 16, 1000, m) == 0 && m[..] == "hello");
+    assert(net_udp::stop_sending(s1) == 0 && net_udp::send_message(s1, "after") == 2);
+    assert(net_udp::disconnect(s1) && !net_udp::disconnect(s1) && net_udp::disconnect(s2));
     print("E2E OK");
 }
